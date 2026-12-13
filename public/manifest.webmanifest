@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "Ironfront: Armored Warfare",
+  "short_name": "Ironfront",
+  "description": "A six-operation armored campaign with field training and offline play.",
+  "start_url": "/?launch=installed",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#121513",
+  "theme_color": "#121513",
+  "lang": "en",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "/icons/ironfront-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/ironfront-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/ironfront-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

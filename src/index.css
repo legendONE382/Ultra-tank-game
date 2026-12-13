@@ -1,0 +1,72 @@
+@import "tailwindcss";
+@import "./campaign.css";
+@import "./field.css";
+@import "./controls.css";
+@import "./operations.css";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #0a0c0e;
+    font-family: 'Barlow', Arial, sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+
+.font-mono-tech {
+  font-family: 'Terminal', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-display {
+  font-family: 'Condensed', system-ui, sans-serif;
+}
+
+.thermal-canvas {
+  filter: grayscale(1) contrast(1.85) brightness(1.05);
+}
+
+.thermal-green-canvas {
+  filter: grayscale(1) sepia(1) hue-rotate(68deg) saturate(2.4) contrast(1.65) brightness(1.0);
+}
+
+.optic-scanlines {
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.025) 0px,
+    rgba(255, 255, 255, 0.025) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+@keyframes fadeSlideUp {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pulseWarning {
+  0%, 100% { opacity: 0.9; }
+  50% { opacity: 0.35; }
+}
+
+.animate-fade-up {
+  animation: fadeSlideUp 0.18s ease-out both;
+}
+
+.animate-pulse-warn {
+  animation: pulseWarning 1.1s ease-in-out infinite;
+}

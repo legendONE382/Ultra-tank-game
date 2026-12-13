@@ -1,0 +1,10 @@
+node_modules/
+dist/
+release/
+public/downloads/
+.checks/
+.vercel/
+.env*
+!.env.example
+*.log
+.DS_Store
