@@ -1121,7 +1121,7 @@ export function Campaign({
                 }
               />
               <p className="score-note">
-                <b>Steel Horizon</b> in command. <b>Overwatch</b> in battle.
+                <b>Iron Assault</b> in command. <b>Overwatch</b> in battle.
                 Music starts on the first interaction if autoplay is blocked.
               </p>
               <div className="settings-links">
