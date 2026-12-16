@@ -3,9 +3,11 @@ import type { OperationPlan } from './types';
 export type StageState = 'active' | 'regroup' | 'complete' | 'failed';
 type Input = {
   contacts: number;
+  pending: number;
   inZone: boolean;
   escort: number;
   breached: boolean;
+  elapsed: number;
 };
 export class StageDirector {
   index = 0;
@@ -30,7 +32,7 @@ export class StageDirector {
   tick(
     dt: number,
     input: Input
-  ): 'advance' | 'regroup' | 'win' | 'breach' | undefined {
+  ): 'advance' | 'regroup' | 'win' | 'breach' | 'timeout' | undefined {
     if (this.state === 'regroup') {
       this.rest = Math.max(0, this.rest - dt);
       if (this.rest === 0 && this.startNext()) return 'advance';
@@ -42,7 +44,7 @@ export class StageDirector {
       return 'breach';
     }
     this.initialContacts = Math.max(this.initialContacts, input.contacts);
-    const clear = input.contacts === 0;
+    const clear = input.contacts === 0 && input.pending === 0;
     let complete = false;
     switch (this.stage.rule) {
       case 'reach':
@@ -57,6 +59,14 @@ export class StageDirector {
         this.progress = this.held / this.stage.seconds!;
         complete = clear && this.progress >= 1;
         break;
+      case 'survive':
+        this.held = Math.min(
+          this.stage.seconds!,
+          this.held + (!this.stage.zone || input.inZone ? dt : 0)
+        );
+        this.progress = this.held / this.stage.seconds!;
+        complete = this.progress >= 1;
+        break;
       case 'escort':
         this.progress = input.escort;
         complete = clear && input.escort >= 1;
@@ -64,6 +74,10 @@ export class StageDirector {
       default:
         this.progress = 1 - input.contacts / Math.max(1, this.initialContacts);
         complete = clear;
+    }
+    if (!complete && this.stage.timeLimit && input.elapsed >= this.stage.timeLimit) {
+      this.state = 'failed';
+      return 'timeout';
     }
     if (!complete) return;
     this.progress = 1;

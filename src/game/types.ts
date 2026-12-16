@@ -57,6 +57,8 @@ export interface EnemySpawnSpec {
   wave?: number;
   runner?: Array<[number, number]>;
   label?: string;
+  behavior?: 'standard' | 'charger' | 'sniper';
+  spawnAfter?: number;
 }
 
 export interface ObjectiveZone {
@@ -70,6 +72,7 @@ export type ObjectiveRule =
   | 'demolish'
   | 'reach'
   | 'hold'
+  | 'survive'
   | 'intercept'
   | 'escort';
 export type OperationKind =
@@ -79,6 +82,8 @@ export type OperationKind =
   | 'signal'
   | 'bridge'
   | 'recovery'
+  | 'hunt'
+  | 'defense'
   | 'finale';
 export interface OperationStage {
   rule: ObjectiveRule;
@@ -86,6 +91,9 @@ export interface OperationStage {
   instruction: string;
   zone?: ObjectiveZone;
   seconds?: number;
+  timeLimit?: number;
+  barrageEvery?: number;
+  pressure?: number;
   route?: Array<[number, number]>;
 }
 export interface OperationPlan {
@@ -112,8 +120,11 @@ export interface ObjectiveSnapshot {
   state: 'active' | 'regroup' | 'complete' | 'failed';
   remaining: number;
   contacts: number;
+  pending: number;
   progress: number;
   distance: number | null;
+  timeLimit: number | null;
+  timeLeft: number | null;
   marker: { x: number; y: number; visible: boolean; bearing: number } | null;
 }
 
@@ -398,6 +409,11 @@ export interface HudSnapshot {
   boostActivePct: number; // 0..1
   boostCooldownSec: number;
   boostReady: boolean;
+  artilleryCharges: number;
+  artilleryCooldownSec: number;
+  artilleryReady: boolean;
+  barrageIn: number | null;
+  bossPhase: number;
   scoped: boolean;
   zoomLevel: 1 | 3 | 8;
   thermal: ThermalMode;

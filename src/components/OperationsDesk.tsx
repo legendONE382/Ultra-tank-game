@@ -30,6 +30,8 @@ const marks = {
   escort: Truck,
   recovery: Compass,
   recon: ScanLine,
+  hunt: ScanLine,
+  defense: Shield,
   finale: Flag,
 };
 interface Props {

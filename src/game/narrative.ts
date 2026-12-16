@@ -376,6 +376,21 @@ export const BARKS = {
         'Secondary objective stamped. Nice payday waiting at the armory.'
       ),
   ],
+  barrage: [
+    () => HALE('Fire mission received. Rounds are on the way—keep them pinned!'),
+    () => NOVAK('Barrage inbound! That grid is about to disappear.'),
+    () => KOWALSKI('Artillery has the coordinates. Do not walk into our own fire.'),
+  ],
+  reinforcements: [
+    () => KOWALSKI('New contacts rolling in! Shift your hull and pick a lane.'),
+    () => HALE('More armor entering the fight—watch the flanks!'),
+    () => NOVAK('I see fresh tracks. They are trying to swarm us!'),
+  ],
+  bossPhase: [
+    () => VARGA('You think that armor makes you safe? Burn with the rest.'),
+    () => KOWALSKI('That monster just changed tempo—stay off its nose!'),
+    () => HALE('It is enraging! Hit the flank before it reloads!'),
+  ],
 };
 
 export function pickBark(key: keyof typeof BARKS): RadioLine {
