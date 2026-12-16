@@ -3,7 +3,7 @@ import type { GamePhase } from './types';
 import type { Settings } from './settings';
 
 const FILES = {
-  command: '/audio/steel-horizon.mp3',
+  command: '/audio/iron-assault.mp3',
   battle: '/audio/overwatch.mp3',
 };
 type Track = keyof typeof FILES;

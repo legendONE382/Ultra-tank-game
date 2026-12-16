@@ -40,7 +40,7 @@ After all six story missions are complete, **Field Ops** unlocks an offline proc
 
 ## Soundtrack
 
-**Steel Horizon** plays at command and **Overwatch** fades in during battle, dropping in volume during regroup, training, and pause. Browsers that block autoplay start music at the first interaction. Music can be turned off or adjusted independently of combat sounds in Settings. Both original MP3 loops work offline. `scripts/compose-score.py` is an optional reproducible renderer (NumPy and ffmpeg); no extra audio tools are needed to build or play.
+**Iron Assault** drives the command screen and **Overwatch** fades in during battle, dropping in volume during regroup, training, and pause. Browsers that block autoplay start music at the first interaction. Music can be turned off or adjusted independently of combat sounds in Settings. Both original MP3 loops work offline. `scripts/compose-score.py` is an optional reproducible renderer (NumPy and lameenc); no extra audio tools are needed to build or play.
 
 ## Install and play offline
 

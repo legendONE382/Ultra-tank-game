@@ -233,10 +233,10 @@ await check(
 await check(
   'Soundtrack contains two local tracks and cached audio honors range requests',
   async () => {
-    const menu = await readFile('public/audio/steel-horizon.mp3'),
+    const command = await readFile('public/audio/iron-assault.mp3'),
       battle = await readFile('public/audio/overwatch.mp3');
-    assert.ok(menu.length > 100000 && battle.length > 100000);
-    assert.notDeepEqual(menu, battle);
+    assert.ok(command.length > 100000 && battle.length > 100000);
+    assert.notDeepEqual(command, battle);
     const script = (await readFile('scripts/sw.template.js', 'utf8')).replace(
       '__PRECACHE_FILES__',
       '[]'
@@ -245,18 +245,18 @@ await check(
       self: { addEventListener() {} },
       Response,
     });
-    const partial = await range(new Response(menu), 'bytes=10-29');
+    const partial = await range(new Response(command), 'bytes=10-29');
     assert.equal(partial.status, 206);
     assert.equal(
       partial.headers.get('content-range'),
-      `bytes 10-29/${menu.length}`
+      `bytes 10-29/${command.length}`
     );
     assert.deepEqual(
       Buffer.from(await partial.arrayBuffer()),
-      menu.subarray(10, 30)
+      command.subarray(10, 30)
     );
     assert.equal(
-      (await range(new Response(menu), `bytes=${menu.length}-`)).status,
+      (await range(new Response(command), `bytes=${command.length}-`)).status,
       416
     );
   }
