@@ -30,6 +30,7 @@ interface HudProps {
   onDeploySmoke: () => void;
   onRepair: () => void;
   onBoost: () => void;
+  onCallArtillery: () => void;
   onActiveReload: () => void;
   onToggleMute: () => void;
   onTogglePause: () => void;
@@ -52,6 +53,7 @@ export const Hud: React.FC<HudProps> = ({
   onDeploySmoke,
   onRepair,
   onBoost,
+  onCallArtillery,
   onActiveReload,
   onToggleMute,
   onTogglePause,
@@ -533,22 +535,37 @@ export const Hud: React.FC<HudProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="phase-status">
-                <span>
-                  {hud.objective.contacts > 0
-                    ? `${hud.objective.contacts} ${hud.objective.contacts === 1 ? 'contact' : 'contacts'}`
-                    : 'No active contacts'}
-                </span>
-                {hud.objective.rule === 'hold' ? (
-                  <b>{hud.objective.remaining}s</b>
-                ) : hud.objective.rule === 'escort' ? (
-                  <b>{Math.round(hud.objective.progress * 100)}% DELIVERED</b>
-                ) : hud.objective.distance !== null ? (
-                  <b>{hud.objective.distance} M</b>
-                ) : null}
-              </div>
+              <>
+                {hud.objective.timeLeft !== null && (
+                  <div className="mt-1 flex items-center justify-between border border-red-500/45 bg-red-950/35 px-2 py-0.5 font-mono-tech text-[9px] tracking-[0.18em] text-red-200">
+                    <span>ASSAULT WINDOW</span>
+                    <b className={hud.objective.timeLeft <= 10 ? 'animate-pulse text-red-300' : 'text-red-200'}>
+                      T-{hud.objective.timeLeft}S
+                    </b>
+                  </div>
+                )}
+                <div className="phase-status">
+                  <span>
+                    {hud.objective.contacts > 0
+                      ? `${hud.objective.contacts} ${hud.objective.contacts === 1 ? 'contact' : 'contacts'}`
+                      : 'No active contacts'}
+                    {hud.objective.pending > 0
+                      ? ` · +${hud.objective.pending} inbound`
+                      : ''}
+                  </span>
+                  {hud.objective.rule === 'hold' ||
+                  hud.objective.rule === 'survive' ? (
+                    <b>{hud.objective.remaining}s</b>
+                  ) : hud.objective.rule === 'escort' ? (
+                    <b>{Math.round(hud.objective.progress * 100)}% DELIVERED</b>
+                  ) : hud.objective.distance !== null ? (
+                    <b>{hud.objective.distance} M</b>
+                  ) : null}
+                </div>
+              </>
             )}
             {(hud.objective.rule === 'hold' ||
+              hud.objective.rule === 'survive' ||
               hud.objective.rule === 'escort') &&
               hud.objective.state === 'active' && (
                 <div className="phase-progress">
@@ -602,6 +619,12 @@ export const Hud: React.FC<HudProps> = ({
         </div>
       )}
 
+      {hud.barrageIn !== null && hud.barrageIn < 3.5 && (
+        <div className="pointer-events-none absolute left-1/2 top-16 z-30 -translate-x-1/2 border border-red-500/70 bg-red-950/70 px-3 py-1 font-mono-tech text-[10px] font-bold tracking-[0.22em] text-red-200 shadow-[0_0_24px_rgba(220,38,38,0.45)] animate-pulse">
+          ARTILLERY IMPACT · {hud.barrageIn.toFixed(1)}S
+        </div>
+      )}
+
       {/* TOP-CENTER: Sleek Bearing Compass Strip + Contact Pips */}
       <div className="hud-compass absolute left-1/2 top-4 -translate-x-1/2 flex flex-col items-center">
         <div className="relative h-7 w-80 overflow-hidden border-b border-white/25 bg-black/35 backdrop-blur-[2px]">
@@ -648,7 +671,14 @@ export const Hud: React.FC<HudProps> = ({
         {hud.bossLabel && (
           <div className="mt-2 w-72 border border-red-500/55 bg-black/65 px-3 py-1 backdrop-blur-xs">
             <div className="flex items-center justify-between font-mono-tech text-[9px] font-semibold tracking-[0.2em] text-red-300">
-              <span>{hud.bossLabel}</span>
+              <span>
+                {hud.bossLabel}
+                {hud.bossPhase > 0 && (
+                  <em className="ml-1.5 not-italic text-orange-300">
+                    PHASE {hud.bossPhase + 1}
+                  </em>
+                )}
+              </span>
               <span>{Math.round(hud.bossHpRatio * 100)}%</span>
             </div>
             <div className="mt-1 h-1.5 w-full bg-white/10">
@@ -1013,6 +1043,33 @@ export const Hud: React.FC<HudProps> = ({
               {hud.boostCooldownSec > 0 ? `${hud.boostCooldownSec}s` : 'SURGE'}
             </span>
           )}
+        </button>
+
+        {/* Off-map Artillery Barrage */}
+        <button
+          type="button"
+          onClick={onCallArtillery}
+          disabled={!hud.artilleryReady}
+          title="Call artillery barrage on the aim point (B)"
+          className={`flex h-16 w-14 flex-col items-center justify-between border px-1.5 py-1.5 transition cursor-pointer ${
+            hud.artilleryReady
+              ? 'border-red-400/60 bg-red-950/45 text-red-100 hover:border-red-300'
+              : 'border-white/15 bg-black/45 text-white/40'
+          }`}
+        >
+          <span className="font-mono-tech self-start text-[9px] text-white/55">
+            [B]
+          </span>
+          <Target
+            className={`h-4 w-4 ${hud.artilleryReady ? 'text-red-300' : 'text-white/40'}`}
+          />
+          <span className="font-mono-tech text-[10px]">
+            {hud.artilleryCooldownSec > 0
+              ? `${hud.artilleryCooldownSec}s`
+              : hud.artilleryCharges > 0
+                ? `×${hud.artilleryCharges}`
+                : 'EMPTY'}
+          </span>
         </button>
 
         {/* Smoke Grenades */}

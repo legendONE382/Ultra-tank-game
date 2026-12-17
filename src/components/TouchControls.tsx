@@ -20,6 +20,7 @@ type Props = {
   drive: (forward: number, turn: number) => void;
   fire: () => void;
   smoke: () => void;
+  artillery: () => void;
   optic: () => void;
   repair: () => void;
   boost: () => void;
@@ -32,6 +33,7 @@ export function TouchControls({
   drive,
   fire,
   smoke,
+  artillery,
   optic,
   repair,
   boost,
@@ -113,6 +115,21 @@ export function TouchControls({
         >
           <Wind size={19} />
           <span>{hud.smokeCooldown ? `${hud.smokeCooldown}s` : 'Smoke'}</span>
+        </button>
+        <button
+          className="round-control artillery-control"
+          aria-label="Call artillery barrage"
+          disabled={!hud.artilleryReady}
+          onClick={artillery}
+        >
+          <Crosshair size={19} />
+          <span>
+            {hud.artilleryCooldownSec
+              ? `${hud.artilleryCooldownSec}s`
+              : hud.artilleryCharges
+                ? `×${hud.artilleryCharges}`
+                : 'Arty'}
+          </span>
         </button>
         <button
           className={`round-control scope-control ${hud.trainingStep === 4 ? 'lesson-highlight' : ''}`}

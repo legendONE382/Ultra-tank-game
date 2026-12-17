@@ -270,6 +270,7 @@ export interface DifficultyTierSpec {
   enemyAccAdd: number;
   enemyReloadMul: number;
   spotRangeLimit: number;
+  maxAttackers: number;
   summary: string;
 }
 
@@ -285,6 +286,7 @@ export const DIFFICULTY_TIERS: DifficultyTierSpec[] = [
     enemyAccAdd: 0,
     enemyReloadMul: 1.0,
     spotRangeLimit: 240,
+    maxAttackers: 2,
     summary: 'Full crew telemetry and tactical battlefield pacing.',
   },
   {
@@ -298,6 +300,7 @@ export const DIFFICULTY_TIERS: DifficultyTierSpec[] = [
     enemyAccAdd: 0.1,
     enemyReloadMul: 0.86,
     spotRangeLimit: 130,
+    maxAttackers: 2,
     summary: 'Harder-hitting armor, sharper enemy gunners, tighter spotting.',
   },
   {
@@ -311,6 +314,7 @@ export const DIFFICULTY_TIERS: DifficultyTierSpec[] = [
     enemyAccAdd: 0.18,
     enemyReloadMul: 0.76,
     spotRangeLimit: 95,
+    maxAttackers: 3,
     summary:
       'Lethal armored duel. Flank, angle armor, and time every breech snap.',
   },

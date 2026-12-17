@@ -18,6 +18,8 @@ export const OPERATION_LABELS: Record<OperationKind, string> = {
   signal: 'Signal hold',
   bridge: 'Bridge defense',
   recovery: 'Field recovery',
+  hunt: 'Hunter-killer',
+  defense: 'Defense line',
   finale: 'Command shutdown',
 };
 
@@ -65,6 +67,22 @@ const runner = (
     [gate.x + x * 0.2, gate.z + 2],
   ],
 });
+const delayed = (
+  after: number,
+  spec: EnemySpawnSpec
+): EnemySpawnSpec => ({ ...spec, spawnAfter: after });
+const charger = (
+  kind: EnemyUnitKind,
+  x: number,
+  z: number,
+  label?: string
+): EnemySpawnSpec => ({ ...unit(kind, x, z, label), behavior: 'charger' });
+const sniper = (
+  kind: EnemyUnitKind,
+  x: number,
+  z: number,
+  label?: string
+): EnemySpawnSpec => ({ ...unit(kind, x, z, label), behavior: 'sniper' });
 type Stage = OperationStage & { units?: EnemySpawnSpec[] };
 function operation(
   m: MissionConfig,
@@ -95,32 +113,62 @@ function operation(
   };
 }
 
-const bridge = zone(-10, 103, 'Span checkpoint', 13);
 const story: MissionConfig[] = [
   operation(
     MISSIONS[0],
-    'recon',
-    'Clear two unmanned scouts, disable the canyon relay, then drive to the viaduct rally point.',
+    'hunt',
+    'Ambush the lead armored column, run the artillery gauntlet, crack the fuel depot, then destroy the Canyon Warden.',
     [
       {
         rule: 'clear',
-        title: 'Clear the scouts',
+        title: 'Spring the ambush',
         instruction:
-          'Two light sentries are ahead. Finish this patrol before moving on.',
-        units: [unit('sentry', -4, 131), unit('scout', -24, 119)],
-      },
-      {
-        rule: 'demolish',
-        title: 'Disable the canyon relay',
-        instruction:
-          'Follow the highway to the marked relay. It cannot fire back.',
-        units: [unit('radar', 9, 87, 'CANYON RELAY')],
+          'The lead column is strung out along Highway 9. Kill all three vehicles before the survivors scatter.',
+        timeLimit: 45,
+        units: [
+          unit('sentry', -4, 131),
+          charger('scout', -24, 119, 'SCOUT ROVER'),
+          unit('scout', 18, 120),
+          delayed(12, charger('scout', 30, 104, 'FLEEING SCOUT')),
+        ],
       },
       {
         rule: 'reach',
-        title: 'Rally under the viaduct',
-        instruction: 'Drive into the marked rally zone. No contacts remain.',
-        zone: zone(2, 52, 'Viaduct rally'),
+        title: 'Run the canyon gauntlet',
+        instruction:
+          'Artillery is walking the canyon. Keep the hull moving between impacts and clear the ridge watchers.',
+        zone: zone(2, 52, 'Viaduct rally', 14),
+        barrageEvery: 12,
+        units: [
+          unit('sentry', 18, 82),
+          sniper('sentry', -22, 68, 'RIDGE WATCHER'),
+          charger('scout', -38, 60, 'SCOUT ROVER'),
+          delayed(10, charger('sentry', 24, 58, 'RIDGE WATCHER')),
+        ],
+      },
+      {
+        rule: 'demolish',
+        title: 'Crack the fuel depot',
+        instruction:
+          'The depot is exposed. Burn through its guards and level the tanks before the clock runs out.',
+        timeLimit: 55,
+        units: [
+          unit('depot', 56, -8, 'FUEL DEPOT'),
+          unit('ifv', 42, -20),
+          unit('sentry', 70, 10),
+          delayed(12, charger('scout', -6, 4, 'FLANKING SCOUT')),
+        ],
+      },
+      {
+        rule: 'clear',
+        title: 'Destroy the Canyon Warden',
+        instruction:
+          'A super-heavy is blocking the pass. Its frontal plate is thick—flank it, and expect drone escorts when it enrages.',
+        units: [
+          unit('heavy', -12, -70, 'CANYON WARDEN'),
+          unit('sentry', -30, -60),
+          unit('sentry', 6, -82),
+        ],
       },
     ],
     7.5,
@@ -139,7 +187,7 @@ const story: MissionConfig[] = [
       },
     },
     'escort',
-    'Rendezvous with a supply rover and escort it across the wind farm in two short legs.',
+    'Rendezvous with a supply rover, fight through two ambush belts, then hold the forward depot against a counterattack.',
     [
       {
         rule: 'reach',
@@ -150,29 +198,52 @@ const story: MissionConfig[] = [
       },
       {
         rule: 'escort',
-        title: 'Escort through the forest',
+        title: 'Escort through the wind farm',
         instruction:
-          'Clear the patrol, then stay within range of the supply rover as it moves.',
+          'Clear the ambush, then stay within range of the rover as it moves. A second element is trailing the first.',
         route: [
           [10, 142],
           [3, 124],
           [-5, 105],
           [-5, 89],
         ],
-        units: [unit('scout', 15, 107), unit('sentry', -16, 105)],
+        units: [
+          charger('scout', 18, 120, 'AMBUSH SCOUT'),
+          unit('sentry', -16, 112),
+          delayed(10, unit('ifv', 24, 95)),
+        ],
       },
       {
         rule: 'escort',
-        title: 'Deliver the rover',
+        title: 'Cross the valley floor',
         instruction:
-          'Clear the last guard and stay with the rover until it reaches the depot.',
+          'The rover will not move while contacts are alive. Break the armor screen and keep pace.',
         route: [
           [-5, 89],
           [-14, 71],
           [-22, 53],
           [-23, 37],
         ],
-        units: [unit('ifv', -10, 60)],
+        units: [
+          unit('mbt', -10, 60),
+          unit('sentry', -38, 70),
+          delayed(12, charger('ifv', -40, 40, 'PURSUIT CARRIER')),
+        ],
+      },
+      {
+        rule: 'survive',
+        title: 'Hold the forward depot',
+        instruction:
+          'The rover is inside. Hold the ring for 40 seconds while the QRF arrives in waves.',
+        zone: zone(-23, 37, 'Forward depot', 20),
+        seconds: 40,
+        units: [
+          unit('ifv', -10, 30),
+          charger('scout', 2, 40, 'QRF SCOUT'),
+          delayed(8, unit('mbt', -35, 20)),
+          delayed(20, unit('sentry', -15, 15)),
+          delayed(28, charger('scout', -40, 35, 'QRF SCOUT')),
+        ],
       },
     ],
     7.5,
@@ -181,27 +252,69 @@ const story: MissionConfig[] = [
   operation(
     MISSIONS[2],
     'raid',
-    'Clear the boulevard patrol, knock out the relay and demolish the command building at Kestrel Plaza.',
+    'Fight through the boulevard, hold the central intersection, cut the plaza relay, survive the QRF, and demolish Kestrel Command.',
     [
       {
         rule: 'clear',
         title: 'Clear the boulevard',
         instruction:
-          'Disable the two unmanned ground sentries covering the avenue.',
-        units: [unit('sentry', 9, 133), unit('sentry', -9, 118)],
+          'Two sentries and a rover are covering the avenue. Break them before the timer expires.',
+        timeLimit: 45,
+        units: [
+          unit('sentry', 9, 133),
+          unit('sentry', -9, 118),
+          charger('scout', 16, 112, 'STREET SCOUT'),
+          delayed(12, charger('scout', -18, 105, 'STREET SCOUT')),
+        ],
+      },
+      {
+        rule: 'hold',
+        title: 'Hold the central intersection',
+        instruction:
+          'Park inside the ring while the route clears. A carrier is moving up the side street.',
+        zone: zone(0, 74, 'Central intersection', 18),
+        seconds: 18,
+        units: [
+          unit('sentry', -16, 74),
+          unit('sentry', 16, 70),
+          delayed(10, unit('ifv', -20, 50)),
+        ],
       },
       {
         rule: 'demolish',
         title: 'Cut the plaza relay',
         instruction:
-          'Only the marked relay needs to go. Move down the main avenue.',
-        units: [unit('radar', -10, 83, 'PLAZA RELAY')],
+          'The relay is the only objective. Its guards are dug into the plaza mouth.',
+        units: [
+          unit('radar', -12, 20, 'PLAZA RELAY'),
+          unit('ifv', -24, 10),
+          unit('sentry', 14, 8),
+          delayed(12, charger('scout', 0, -10, 'RELAY GUARD')),
+        ],
       },
       {
-        rule: 'demolish',
-        title: 'Destroy the command building',
-        instruction: 'The command building is exposed. It is the final target.',
-        units: [unit('command', 20, 44, 'KESTREL COMMAND')],
+        rule: 'survive',
+        title: 'Survive the QRF',
+        instruction:
+          'The city garrison is answering. Hold the kill box for 35 seconds—armor is coming from both ends of the avenue.',
+        zone: zone(0, -40, 'QRF kill box', 22),
+        seconds: 35,
+        units: [
+          unit('mbt', 0, -70),
+          unit('ifv', -30, -50),
+          delayed(12, unit('mbt', 30, -70)),
+        ],
+      },
+      {
+        rule: 'clear',
+        title: 'Demolish Kestrel Command',
+        instruction:
+          'The command post is exposed behind the plaza bunker. Finish the garrison and level it.',
+        units: [
+          unit('command', 20, -140, 'KESTREL COMMAND'),
+          unit('bunker', 24, -74),
+          unit('ifv', 44, -120),
+        ],
       },
     ],
     7,
@@ -209,32 +322,69 @@ const story: MissionConfig[] = [
   ),
   operation(
     MISSIONS[3],
-    'signal',
-    'Reach the rail relay, then stay in range through two short transmissions.',
+    'defense',
+    'Breach the fortified wire, cross the open ground under artillery, level the munitions stores, hold the ridge, and silence Ridge Command.',
     [
       {
+        rule: 'clear',
+        title: 'Breach the wire',
+        instruction:
+          'The outer screen is light but fast. Clear it before the ridge garrison can organize.',
+        timeLimit: 50,
+        units: [
+          unit('ifv', 9, 148),
+          unit('sentry', -16, 140),
+          unit('sentry', 18, 132),
+        ],
+      },
+      {
         rule: 'reach',
-        title: 'Find the signal site',
-        instruction: 'Drive to the relay circle near the loading rails.',
-        zone: zone(4, 120, 'Rail relay', 18),
+        title: 'Cross the open ground',
+        instruction:
+          'Two bunkers own the ridge. Artillery is ranging the open ground—use smoke and move between impacts.',
+        zone: zone(-6, 30, 'Ridge breach', 18),
+        barrageEvery: 10,
+        units: [
+          unit('bunker', -46, 36),
+          unit('bunker', 52, 24),
+          sniper('sentry', 0, 50, 'RIDGE SPOTTER'),
+        ],
       },
       {
-        rule: 'hold',
-        title: 'Upload the survey',
+        rule: 'demolish',
+        title: 'Level the munitions stores',
         instruction:
-          'Stay inside the relay ring while the upload runs. Clear the scout pair.',
-        zone: zone(4, 120, 'Rail relay', 18),
-        seconds: 15,
-        units: [unit('scout', 14, 85), unit('sentry', -12, 93)],
+          'The depot is behind the industrial line. Expect a fast reaction force from the loading bay.',
+        units: [
+          unit('depot', -54, -104, 'MUNITIONS STORE'),
+          unit('mbt', -40, -80),
+          unit('sentry', -70, -90),
+          delayed(12, charger('ifv', -20, -110, 'REACTION CARRIER')),
+        ],
       },
       {
-        rule: 'hold',
-        title: 'Confirm the signal',
+        rule: 'survive',
+        title: 'Hold the ridge',
         instruction:
-          'Stay in the ring until the confirmation completes and the guard is down.',
-        zone: zone(4, 120, 'Rail relay', 18),
-        seconds: 12,
-        units: [unit('mbt', 1, 80)],
+          'The ridge is yours—now keep it. Hold the ring for 45 seconds against the counterattack.',
+        zone: zone(16, -134, 'Ridge line', 22),
+        seconds: 45,
+        units: [
+          unit('mbt', 48, -84),
+          unit('ifv', 30, -120),
+          delayed(12, unit('mbt', 0, -160)),
+          delayed(25, unit('sentry', 40, -150)),
+        ],
+      },
+      {
+        rule: 'clear',
+        title: 'Silence Ridge Command',
+        instruction:
+          'The command post is dug into the rear slope. Break the last bunker and finish it.',
+        units: [
+          unit('command', -16, -168, 'RIDGE COMMAND'),
+          unit('bunker', 52, -140),
+        ],
       },
     ],
     8,
@@ -242,69 +392,147 @@ const story: MissionConfig[] = [
   ),
   operation(
     MISSIONS[4],
-    'bridge',
-    'Guard the frozen span. Stop every runner in two separated waves before it reaches the checkpoint.',
+    'hunt',
+    'Run the whiteout approach, break the alpine garrison, escort the relay, hold the pass, and kill the Whiteout Warden.',
     [
       {
         rule: 'reach',
-        title: 'Take the bridge approach',
+        title: 'Run the whiteout approach',
         instruction:
-          'Move to the marked checkpoint. No hostile fire until you arrive.',
-        zone: zone(-10, 132, 'Bridge overwatch', 16),
-      },
-      {
-        rule: 'intercept',
-        title: 'Stop the scout crossing',
-        instruction:
-          'Follow the runner markers. Neither vehicle can reach the far checkpoint.',
-        zone: bridge,
+          'Two ridge snipers are watching the pass. Close the distance and reach the rally before the timer expires.',
+        zone: zone(-10, 130, 'Pass approach', 16),
+        timeLimit: 40,
         units: [
-          runner('scout', -8, 40, bridge),
-          runner('scout', 3, 33, bridge),
-        ],
-      },
-      {
-        rule: 'intercept',
-        title: 'Stop the armored crossing',
-        instruction:
-          'One carrier and one rover are on the move. Hold the bridge line.',
-        zone: bridge,
-        units: [runner('scout', 1, 29, bridge), runner('ifv', -10, 34, bridge)],
-      },
-    ],
-    9,
-    3.4,
-    bridge
-  ),
-  operation(
-    MISSIONS[5],
-    'finale',
-    'Break the refinery screen, stop one heavy vehicle at a time, and shut down the control building.',
-    [
-      {
-        rule: 'demolish',
-        title: 'Break the outer screen',
-        instruction: 'Clear the ground guard and disable the refinery relay.',
-        units: [
-          unit('sentry', 8, 163),
-          unit('radar', -21, 145, 'REFINERY RELAY'),
+          sniper('sentry', -30, 150, 'RIDGE SNIPER'),
+          sniper('sentry', 30, 140, 'RIDGE SNIPER'),
+          charger('scout', 0, 140, 'SNOW SCOUT'),
         ],
       },
       {
         rule: 'clear',
-        title: 'Stop the reserve armor',
+        title: 'Break the alpine garrison',
         instruction:
-          'One heavy vehicle is advancing. The final yard is still quiet.',
-        units: [unit('heavy', -9, 109, 'ALPHA HEAVY')],
+          'The pass is blocked by a mixed armor team. Flank the MBT and keep the carrier off your rear.',
+        timeLimit: 55,
+        units: [
+          unit('mbt', -24, 120),
+          unit('ifv', 2, 156),
+          unit('sentry', 30, 110),
+        ],
+      },
+      {
+        rule: 'escort',
+        title: 'Escort the relay',
+        instruction:
+          'The relay rover must reach the pass line. Clear each ambush and stay close.',
+        route: [
+          [-5, 89],
+          [-20, 60],
+          [-35, 30],
+          [-45, 0],
+        ],
+        units: [
+          unit('mbt', -64, -20),
+          unit('sentry', -20, 40),
+          delayed(12, charger('ifv', -50, 10, 'PURSUIT CARRIER')),
+        ],
+      },
+      {
+        rule: 'survive',
+        title: 'Hold the whiteout line',
+        instruction:
+          'The pass is zero-visibility and the artillery is active. Hold the ring for 40 seconds.',
+        zone: zone(-45, 0, 'Whiteout line', 22),
+        seconds: 40,
+        barrageEvery: 11,
+        units: [
+          unit('mbt', 48, -8),
+          unit('ifv', -64, -30),
+          delayed(15, unit('mbt', 20, -30)),
+        ],
+      },
+      {
+        rule: 'clear',
+        title: 'Kill the Whiteout Warden',
+        instruction:
+          'The command radar is guarded by a super-heavy. Kill the Warden, then level the radar.',
+        units: [
+          unit('radar', 56, -116, 'CMD RADAR'),
+          unit('heavy', 8, -120, 'WHITEOUT WARDEN'),
+          unit('ifv', -20, -110),
+        ],
+      },
+    ],
+    9,
+    3.4
+  ),
+  operation(
+    MISSIONS[5],
+    'finale',
+    'Break the outer screen, level the refinery, survive the counterattack, kill Black Sun Prime, and extract under fire.',
+    [
+      {
+        rule: 'clear',
+        title: 'Break the outer screen',
+        instruction:
+          'Two guard MBTs are holding the refinery road. Kill them before the QRF arrives.',
+        timeLimit: 50,
+        units: [
+          unit('mbt', 9, 162),
+          unit('mbt', -17, 126),
+          delayed(15, charger('ifv', 30, 110, 'QRF CARRIER')),
+        ],
       },
       {
         rule: 'demolish',
-        title: 'Shut down Black Sun',
+        title: 'Level the refinery',
         instruction:
-          'Disable the last guard and demolish the refinery control building.',
+          'The fuel depot feeds the whole complex. Crack the bunker screen and burn it.',
         units: [
-          unit('ifv', 15, 74),
-          unit('command', -9, 46, 'REFINERY CONTROL'),
+          unit('depot', -54, -98, 'FUEL DEPOT'),
+          unit('bunker', -66, -8),
+          unit('ifv', -30, -40),
+          delayed(12, charger('scout', -70, -60, 'REFINERY SCOUT')),
+        ],
+      },
+      {
+        rule: 'survive',
+        title: 'Survive the counterattack',
+        instruction:
+          'The refinery yard is the kill zone. Hold for 55 seconds while artillery and armor try to break you.',
+        zone: zone(0, -40, 'Refinery yard', 24),
+        seconds: 55,
+        barrageEvery: 13,
+        units: [
+          unit('ifv', 40, -20),
+          unit('mbt', -40, -30),
+          delayed(15, unit('mbt', 60, -50)),
+          delayed(30, unit('sentry', -60, -40)),
+        ],
+      },
+      {
+        rule: 'clear',
+        title: 'Kill Black Sun Prime',
+        instruction:
+          'The 152mm dreadnought is awake. Its escorts will screen the flanks—hit the rear and expect two enrage phases.',
+        pressure: 3,
+        units: [
+          unit('heavy', 0, -162, 'BLACK SUN PRIME'),
+          unit('mbt', -74, -156),
+          unit('mbt', 74, -156),
+        ],
+      },
+      {
+        rule: 'reach',
+        title: 'Extract under fire',
+        instruction:
+          'The complex is collapsing. Reach the extraction zone before the artillery closes the road.',
+        zone: zone(0, -188, 'Extraction', 18),
+        timeLimit: 35,
+        barrageEvery: 8,
+        units: [
+          unit('ifv', -20, -180),
+          unit('sentry', 20, -180),
         ],
       },
     ],
@@ -312,6 +540,7 @@ const story: MissionConfig[] = [
     3.15
   ),
 ];
+
 export const STORY_OPERATIONS = story;
 export const openFieldOperations = (completed: CampaignProgress['completed']) =>
   MISSIONS.every((m) => Boolean(completed[m.id]));
@@ -665,10 +894,15 @@ export function generateBoard(ledger: FieldLedger): MissionConfig[] {
             rule: 'clear',
             title: 'Open the perimeter',
             instruction:
-              'Disable the patrol. The command post is not yet exposed.',
+              'Disable the patrol before the QRF scrambles. A rover is already rolling.',
+            timeLimit: 48,
             units: [
               unit('sentry', shift + 7 * side, start - 31),
               unit('scout', shift - 11 * side, start - 46),
+              delayed(
+                10,
+                charger('scout', shift + 18 * side, start - 58, 'QRF SCOUT')
+              ),
             ],
           },
           {
@@ -676,20 +910,48 @@ export function generateBoard(ledger: FieldLedger): MissionConfig[] {
             title: 'Cut the field relay',
             instruction:
               'The marked relay is the only objective in this phase.',
-            units: [unit('radar', shift + 12 * side, 88, 'POWER RELAY')],
+            units: [
+              unit('radar', shift + 12 * side, 88, 'POWER RELAY'),
+              delayed(
+                8,
+                charger('sentry', shift - 14 * side, 78, 'RELAY GUARD')
+              ),
+            ],
           },
           {
             rule: 'demolish',
             title: 'Demolish the command post',
             instruction:
               'The command post is exposed. Finish the marked building and its guard.',
+            timeLimit: 65,
             units: [
               unit('command', shift + 20 * side, 50),
               unit(tempo === 'Intense' ? 'mbt' : 'ifv', shift - 10 * side, 56),
+              delayed(
+                12,
+                charger('ifv', shift + 8 * side, 40, 'REACTION CARRIER')
+              ),
             ],
           },
         ];
-        if (alternate)
+        if (alternate) {
+          if (tempo === 'Intense')
+            stages.push({
+              rule: 'survive',
+              title: 'Hold the captured post',
+              instruction:
+                'The QRF is converging. Hold the command post for 30 seconds, then break contact.',
+              zone: zone(shift + 8 * side, 54, 'Command post', 20),
+              seconds: 30,
+              units: [
+                unit('mbt', shift - 8 * side, 42),
+                delayed(
+                  8,
+                  charger('scout', shift + 18 * side, 64, 'QRF SCOUT')
+                ),
+                delayed(18, unit('ifv', shift - 20 * side, 50)),
+              ],
+            });
           stages.push({
             rule: 'reach',
             title: 'Extract to the rally point',
@@ -697,6 +959,7 @@ export function generateBoard(ledger: FieldLedger): MissionConfig[] {
               'The post is offline. Return to the marker with your crew.',
             zone: zone(shift - 4 * side, 126, 'Extraction'),
           });
+        }
         break;
       case 'signal':
         summary =
@@ -719,6 +982,10 @@ export function generateBoard(ledger: FieldLedger): MissionConfig[] {
             units: [
               unit('sentry', shift + 12 * side, 83),
               unit('scout', shift - 12 * side, 77),
+              delayed(
+                10,
+                charger('sentry', shift - 16 * side, 70, 'SIGNAL GUARD')
+              ),
             ],
           },
           {
@@ -729,6 +996,10 @@ export function generateBoard(ledger: FieldLedger): MissionConfig[] {
             seconds: 9 + Math.floor(random() * 7),
             units: [
               unit(tempo === 'Intense' ? 'mbt' : 'ifv', shift + 6 * side, 64),
+              delayed(
+                8,
+                charger('scout', shift + 14 * side, 60, 'SIGNAL GUARD')
+              ),
             ],
           },
         ];
@@ -765,6 +1036,10 @@ export function generateBoard(ledger: FieldLedger): MissionConfig[] {
             units: [
               unit('scout', shift - 15 * side, 107),
               unit('sentry', shift + 14 * side, 94),
+              delayed(
+                10,
+                charger('scout', shift - 20 * side, 100, 'TRAILING SCOUT')
+              ),
             ],
           },
           {
@@ -781,6 +1056,10 @@ export function generateBoard(ledger: FieldLedger): MissionConfig[] {
             ],
             units: [
               unit(tempo === 'Intense' ? 'mbt' : 'ifv', shift + 13 * side, 58),
+              delayed(
+                10,
+                charger('ifv', shift - 18 * side, 50, 'PURSUIT CARRIER')
+              ),
             ],
           },
         ];
@@ -800,13 +1079,18 @@ export function generateBoard(ledger: FieldLedger): MissionConfig[] {
             rule: 'clear',
             title: 'Clear the response patrol',
             instruction:
-              'You have the manifest. Disable the patrol before returning.',
+              'You have the manifest. Disable the patrol before the timer expires.',
+            timeLimit: 50,
             units: [
               unit('sentry', shift + 16 * side, 74),
               unit(
                 tempo === 'Intense' ? 'ifv' : 'scout',
                 shift - 15 * side,
                 124
+              ),
+              delayed(
+                10,
+                charger('scout', shift + 20 * side, 90, 'RESPONSE SCOUT')
               ),
             ],
           },

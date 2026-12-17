@@ -28,9 +28,11 @@ const { createDefaultProgress, applyMissionOutcome } = await load(
 );
 const input = (extra = {}) => ({
   contacts: 0,
+  pending: 0,
   inZone: false,
   escort: 0,
   breached: false,
+  elapsed: 0,
   ...extra,
 });
 
@@ -39,24 +41,46 @@ async function check(title, fn) {
   console.log('PASS ' + title);
 }
 await check(
-  'Six authored chapters use six mission types, not six tank sweeps',
+  'Six authored chapters mix assault, defense, escort, and boss objectives',
   () => {
-    assert.equal(
-      new Set(STORY_OPERATIONS.map((m) => m.operation.kind)).size,
-      6
-    );
-    assert.ok(STORY_OPERATIONS[0].enemies.every((e) => e.kind !== 'mbt'));
-    assert.ok(STORY_OPERATIONS[2].enemies.find((e) => e.kind === 'command'));
+    assert.equal(STORY_OPERATIONS.length, 6);
     assert.ok(
-      STORY_OPERATIONS[4].enemies.every((e) => Array.isArray(e.runner))
+      new Set(STORY_OPERATIONS.map((m) => m.operation.kind)).size >= 5
     );
-    for (const mission of STORY_OPERATIONS)
+    for (const mission of STORY_OPERATIONS) {
+      assert.ok(mission.operation.stages.length >= 4);
       for (const [i, stage] of mission.operation.stages.entries()) {
         assert.ok(stage.title && stage.instruction);
-        assert.ok(mission.enemies.filter((e) => e.wave === i).length <= 2);
+        assert.ok(mission.enemies.filter((e) => e.wave === i).length <= 5);
       }
+      assert.ok(mission.enemies.some((e) => (e.spawnAfter ?? 0) > 0));
+      assert.ok(
+        mission.enemies.some(
+          (e) => e.behavior === 'charger' || e.behavior === 'sniper'
+        )
+      );
+    }
+    const stages = STORY_OPERATIONS.flatMap((m) => m.operation.stages);
+    assert.ok(stages.some((s) => s.rule === 'survive'));
+    assert.ok(stages.some((s) => (s.timeLimit ?? 0) > 0));
+    assert.ok(stages.some((s) => (s.barrageEvery ?? 0) > 0));
+    assert.ok(stages.some((s) => s.pressure === 3));
   }
 );
+await check('Every authored stage can be completed with ideal play', () => {
+  for (const mission of STORY_OPERATIONS) {
+    const d = new StageDirector(mission.operation);
+    for (let guard = 0; guard < 600 && d.state !== 'complete'; guard++) {
+      if (d.state === 'regroup') {
+        d.startNext();
+        continue;
+      }
+      const event = d.tick(1, input({ inZone: true, escort: 1 }));
+      if (event === 'breach' || event === 'timeout') break;
+    }
+    assert.equal(d.state, 'complete', mission.code);
+  }
+});
 await check('A pace break finishes before the next phase can activate', () => {
   const d = new StageDirector(STORY_OPERATIONS[0].operation);
   assert.equal(d.tick(2, input({ contacts: 2 })), undefined);
@@ -65,31 +89,75 @@ await check('A pace break finishes before the next phase can activate', () => {
   assert.equal(d.index, 0);
   assert.equal(d.tick(20, input()), 'advance');
   assert.equal(d.index, 1);
-  assert.equal(d.tick(0, input()), 'regroup');
+  assert.equal(d.tick(0, input()), undefined);
+  assert.equal(d.tick(0, input({ inZone: true })), 'regroup');
   assert.equal(d.startNext(), true);
-  assert.equal(d.tick(1, input()), undefined);
-  assert.equal(d.tick(0, input({ inZone: true })), 'win');
+  assert.equal(d.index, 2);
+});
+await check('Timed assault windows fail a stage that is not cleared', () => {
+  const d = new StageDirector(STORY_OPERATIONS[0].operation);
+  assert.equal(d.tick(46, input({ contacts: 2, elapsed: 46 })), 'timeout');
+  assert.equal(d.state, 'failed');
+});
+await check('Reinforcements still in transit block a clear objective', () => {
+  const plan = {
+    kind: 'raid',
+    regroup: 2,
+    stages: [{ rule: 'clear', title: 'Clear', instruction: 'Clear it.' }],
+  };
+  const d = new StageDirector(plan);
+  assert.equal(d.tick(0, input({ pending: 1 })), undefined);
+  assert.equal(d.tick(0, input()), 'win');
+});
+await check('Survive stages reward staying alive, not clearing contacts', () => {
+  const plan = {
+    kind: 'defense',
+    regroup: 2,
+    stages: [
+      {
+        rule: 'survive',
+        title: 'Hold',
+        instruction: 'Hold the ring.',
+        seconds: 30,
+        zone: { x: 0, z: 0, label: 'Ring', radius: 12 },
+      },
+    ],
+  };
+  const d = new StageDirector(plan);
+  assert.equal(d.tick(10, input({ contacts: 2, inZone: false })), undefined);
+  assert.equal(d.tick(10, input({ contacts: 2, inZone: true })), undefined);
+  assert.equal(d.tick(10, input({ contacts: 2, inZone: true })), undefined);
+  assert.equal(d.tick(10, input({ contacts: 2, inZone: true })), 'win');
 });
 await check(
   'Holding a signal requires actual time in the circle and a clear zone',
   () => {
-    const d = new StageDirector(STORY_OPERATIONS[3].operation);
-    d.tick(0, input({ inZone: true }));
-    d.startNext();
-    d.tick(80, input({ contacts: 1 }));
-    assert.equal(d.held, 0);
-    d.tick(10, input({ inZone: true, contacts: 1 }));
-    assert.equal(d.held, 10);
+    const d = new StageDirector(STORY_OPERATIONS[2].operation);
+    d.tick(0, input());
+    d.tick(20, input());
+    assert.equal(d.index, 1);
+    d.tick(80, input({ inZone: true, contacts: 1 }));
+    assert.equal(d.held, 18);
     assert.equal(d.tick(5, input({ inZone: true, contacts: 1 })), undefined);
-    assert.equal(d.tick(0, input()), 'regroup');
+    assert.equal(d.tick(0, input({ inZone: true })), 'regroup');
   }
 );
 await check(
   'One runner reaching the gate is a failure, not an objective clear',
   () => {
-    const d = new StageDirector(STORY_OPERATIONS[4].operation);
-    d.tick(0, input({ inZone: true }));
-    d.startNext();
+    const plan = {
+      kind: 'bridge',
+      regroup: 2,
+      stages: [
+        {
+          rule: 'intercept',
+          title: 'Hold the gate',
+          instruction: 'Stop every runner.',
+          zone: { x: 0, z: 0, label: 'Gate', radius: 12 },
+        },
+      ],
+    };
+    const d = new StageDirector(plan);
     assert.equal(d.tick(1, input({ breached: true, contacts: 1 })), 'breach');
     assert.equal(d.state, 'failed');
     assert.equal(d.tick(60, input()), undefined);
@@ -100,7 +168,8 @@ await check(
   () => {
     const d = new StageDirector(STORY_OPERATIONS[1].operation);
     d.tick(0, input({ inZone: true }));
-    d.startNext();
+    d.tick(20, input());
+    assert.equal(d.index, 1);
     assert.equal(d.tick(0, input({ escort: 0.7 })), undefined);
     assert.equal(d.tick(0, input({ escort: 1, contacts: 1 })), undefined);
     assert.equal(d.tick(0, input({ escort: 1 })), 'regroup');
@@ -137,7 +206,7 @@ await check(
       await stat('public' + m.generated.thumb);
       assert.ok(
         m.operation.stages.every(
-          (_, i) => m.enemies.filter((e) => e.wave === i).length <= 3
+          (_, i) => m.enemies.filter((e) => e.wave === i).length <= 5
         )
       );
     }

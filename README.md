@@ -26,6 +26,7 @@ A marked field supply bay in each operation gives the scenery a gameplay purpose
 | Timed reload | X or left click during reload | Fire button during reload |
 | Optics | V / right click, scroll to zoom | Optic button |
 | Smoke | G | Smoke button |
+| Artillery barrage | B | Arty button |
 | Secondary weapon | Hold Space | Systems > hold MG |
 | Ammo, surge, repair, thermal | 1/2, C, R, T | Systems menu |
 | Pause | P or Escape | Pause button |
@@ -34,9 +35,9 @@ Mobile missions request native landscape and fullscreen. Unsupported orientation
 
 ## Campaign
 
-Six operations, three challenge tiers, optional mission contracts, 16 medals, six three-tier upgrade paths, cosmetic liveries and ten commander ranks. Scout clearing, supply escort, base demolition, signal holds and bridge defense are distinct mission goals. Each phase shows its own instruction and active contacts; quieter regroup breaks let you repair or continue immediately. Only one hostile at a time can telegraph and commit to an attack. The smaller ground contacts are fictional unmanned sentries and scout rovers.
+Six operations, three challenge tiers, optional mission contracts, 16 medals, six three-tier upgrade paths, cosmetic liveries and ten commander ranks. Scout clearing, supply escort, base demolition, signal holds, bridge defense, hunter-killer ambushes and defense lines are distinct mission goals. Each phase shows its own instruction, active contacts and incoming reinforcements; quieter regroup breaks let you repair or continue immediately. Up to two hostiles can telegraph and commit at once, and boss stages raise the pressure to three. Survive phases ignore kills and reward staying inside the ring, while timed assault windows fail the phase if you are too slow. Off-map artillery is available from the [B] button, and hostile barrages mark their impact zones before the shells land. The smaller ground contacts are fictional unmanned sentries and scout rovers.
 
-After all six story missions are complete, **Field Ops** unlocks an offline procedural director. Pick one of three local dispatches or request a different board. It varies objective sequences, surroundings, routes and contact groups, combining selected story environments with the new Salt Basin and Breakwater Yard layouts. Recent results change the tempo without adding overlapping waves. Bridge runs fail if a runner crosses; a convoy waits for the path to clear and moves only when the player stays nearby. Story progress and field records are saved separately on the current device.
+After all six story missions are complete, **Field Ops** unlocks an offline procedural director. Pick one of three local dispatches or request a different board. It varies objective sequences, surroundings, routes and contact groups, combining selected story environments with the new Salt Basin and Breakwater Yard layouts. Recent results change the tempo and add reinforcement waves, timed phases and survival holds. Bridge runs fail if a runner crosses; a convoy waits for the path to clear and moves only when the player stays nearby. Story progress and field records are saved separately on the current device.
 
 ## Soundtrack
 

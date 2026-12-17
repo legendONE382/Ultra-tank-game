@@ -84,6 +84,11 @@ interface EnemyEntity {
   runner?: Array<[number, number]>;
   runnerIndex: number;
   aiState: 'patrol' | 'engage' | 'flank';
+  behavior: 'standard' | 'charger' | 'sniper';
+  spawnAfter: number;
+  telegraphing: boolean;
+  telegraphAt: number;
+  bossPhase: number;
   flankDir: number;
   stateTimer: number;
   nextSteerCheck: number;
@@ -157,6 +162,21 @@ interface SmokeCloud {
   life: number;
   maxLife: number;
   emitTimer: number;
+}
+
+interface BarrageStrike {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  delay: number;
+  shells: number;
+  shellTimer: number;
+  hostile: boolean;
+  age: number;
+  fired: number;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -385,9 +405,11 @@ export class TankGameEngine {
   private breachReached = false;
   private stageContactCount = 0;
   private stageGrace = 0;
-  private attackOwner: EnemyEntity | null = null;
-  private attackReadyAt = 0;
-  private attackDelay = 0;
+  private stageElapsed = 0;
+  private stageBarrageTimer = 0;
+  private attackOwners = new Set<EnemyEntity>();
+  private nextVolleyAt = 0;
+  private maxAttackers = 2;
   private failureReason: string | undefined;
   private stageSignal = '';
   private stageSignalUntil = 0;
@@ -444,6 +466,9 @@ export class TankGameEngine {
   private pMgHeat = 0;
   private pSmokeCharges = 3;
   private pSmokeCooldown = 0;
+  private pArtilleryCharges = 2;
+  private pArtilleryCooldown = 0;
+  private readonly pArtilleryMaxCooldown = 30;
   private pRepairCharges = 2;
   private pRepairTimer = 0;
   private readonly pRepairDuration = 3.2;
@@ -492,6 +517,7 @@ export class TankGameEngine {
   private shockwaves: Shockwave[] = [];
   private flashLights: FlashLight[] = [];
   private smokeClouds: SmokeCloud[] = [];
+  private barrageStrikes: BarrageStrike[] = [];
   private rutInstances: THREE.InstancedMesh | null = null;
   private rutCursor = 0;
   private craterDecals: THREE.Mesh[] = [];
@@ -682,8 +708,8 @@ export class TankGameEngine {
       this.practiceUnit = null;
     }
     this.stageGrace = 5.2;
-    this.attackOwner = null;
-    this.attackReadyAt = 0;
+    this.attackOwners.clear();
+    this.nextVolleyAt = 0;
     try {
       localStorage.setItem(TRAINING_KEY, skip ? 'skipped' : 'complete');
     } catch {
@@ -714,6 +740,8 @@ export class TankGameEngine {
     this.pAmmoAp = 36 + bonuses.extraAp;
     this.pAmmoHe = 24 + bonuses.extraHe;
     this.pSmokeCharges = 3 + bonuses.extraSmoke;
+    this.pArtilleryCharges = 2;
+    this.pArtilleryCooldown = 0;
     this.pRepairCharges = 2 + bonuses.extraRepair;
     this.pOvercharged =
       this.pReloadAttempted =
@@ -825,6 +853,26 @@ export class TankGameEngine {
     this.usedBoost = true;
     this.audio.playTurbineBoost();
     this.camShake = Math.min(0.65, this.camShake + 0.25);
+    this.emitHud();
+  }
+
+  public callArtillery(): void {
+    if (this.phase !== 'playing' || this.training.active) return;
+    if (this.pArtilleryCharges <= 0 || this.pArtilleryCooldown > 0) return;
+    const dx = this.aimWorld.x - this.pX;
+    const dz = this.aimWorld.z - this.pZ;
+    const dist = Math.hypot(dx, dz);
+    const range = clamp(dist || 55, 20, 95);
+    const lim = this.terrain ? this.terrain.playableHalf - 12 : 240;
+    const x = clamp(this.pX + (dx / (dist || 1)) * range, -lim, lim);
+    const z = clamp(this.pZ + (dz / (dist || 1)) * range, -lim, lim);
+    this.spawnBarrageStrike(x, z, 14, 2.35, 7, false);
+    this.pArtilleryCharges--;
+    this.pArtilleryCooldown = this.pArtilleryMaxCooldown;
+    this.stageSignal = 'BARRAGE INBOUND';
+    this.stageSignalUntil = this.elapsedSec + 2.2;
+    this.audio.playRadioSquelch();
+    this.queueBark(pickBark('barrage'));
     this.emitHud();
   }
 
@@ -1087,13 +1135,14 @@ export class TankGameEngine {
     this.objectiveRing = null;
     this.escortRig = null;
     this.practiceUnit = null;
-    this.attackOwner = null;
+    this.attackOwners.clear();
     this.projectiles = [];
     this.particles = [];
     this.flyingTurrets = [];
     this.shockwaves = [];
     this.flashLights = [];
     this.smokeClouds = [];
+    this.barrageStrikes = [];
     this.rutInstances = null;
     this.rutCursor = 0;
     this.craterDecals = [];
@@ -1108,7 +1157,11 @@ export class TankGameEngine {
     this.breachReached = false;
     this.stageContactCount = 0;
     this.stageGrace = 0;
-    this.attackReadyAt = this.attackDelay = 0;
+    this.stageElapsed = 0;
+    this.stageBarrageTimer = 0;
+    this.nextVolleyAt = 0;
+    this.maxAttackers = getDifficultySpec(this.loadout.difficultyTier).maxAttackers;
+    this.attackOwners.clear();
     this.failureReason = undefined;
     this.stageSignal = '';
     this.stageSignalUntil = 0;
@@ -1395,6 +1448,11 @@ export class TankGameEngine {
       runner: spec.runner?.map(([x, z]) => [x, z]),
       runnerIndex: 1,
       aiState: 'patrol',
+      behavior: spec.behavior ?? 'standard',
+      spawnAfter: spec.spawnAfter ?? 0,
+      telegraphing: false,
+      telegraphAt: 0,
+      bossPhase: 0,
       flankDir: idx % 2 === 0 ? 1 : -1,
       stateTimer: 3 + Math.random() * 4,
       nextSteerCheck: 0,
@@ -1525,6 +1583,7 @@ export class TankGameEngine {
       this.updateProjectiles(dt);
       this.updateSalvageDrops(dt);
       this.updateFieldService(dt);
+      if (!this.training.active) this.updateStageBarrage(dt);
       if (!this.training.active) this.checkWaveAndVictory(dt);
     } else {
       // Victory / defeat dramatic orbit camera while explosions and smoke continue to settle
@@ -1534,6 +1593,7 @@ export class TankGameEngine {
     }
 
     this.updateSmokeClouds(dt);
+    this.updateBarrageStrikes(dt);
     this.updateFlyingTurrets(dt);
     this.updateParticles(dt);
     this.updateShockwaves(dt);
@@ -1606,6 +1666,8 @@ export class TankGameEngine {
     } else if (this.pBoostCooldown > 0) {
       this.pBoostCooldown = Math.max(0, this.pBoostCooldown - dt);
     }
+    if (this.pArtilleryCooldown > 0)
+      this.pArtilleryCooldown = Math.max(0, this.pArtilleryCooldown - dt);
     const boostMul = this.pBoostTimer > 0 ? 1.46 : 1.0;
 
     // Repair kit active
@@ -2241,9 +2303,11 @@ export class TankGameEngine {
   }
 
   private updateEnemies(dt: number): void {
-    if (this.attackOwner && !this.attackOwner.alive) {
-      this.attackOwner = null;
-      this.attackReadyAt = this.elapsedSec + 0.5;
+    for (const owner of this.attackOwners) {
+      if (!owner.alive || !owner.spawned) {
+        owner.telegraphing = false;
+        this.attackOwners.delete(owner);
+      }
     }
     for (const e of this.enemies) {
       if (!e.spawned || !e.alive) continue;
@@ -2256,6 +2320,7 @@ export class TankGameEngine {
           1.15 + Math.sin(this.simTime * 5.2 + e.x) * 0.65;
       }
       if (e.spottedTimer > 0) e.spottedTimer = Math.max(0, e.spottedTimer - dt);
+      if (e.isBoss && e.alive) this.checkBossPhase(e);
 
       // Damaged smoke trail on wounded enemy tanks
       if (e.hp < e.maxHp * 0.55) {
@@ -2314,7 +2379,9 @@ export class TankGameEngine {
       if (e.maxSpeed > 0) {
         e.stateTimer -= dt;
         if (hasLOS) {
-          if (e.aiState === 'patrol' || e.stateTimer <= 0) {
+          if (e.behavior === 'charger' || e.behavior === 'sniper') {
+            e.aiState = 'engage';
+          } else if (e.aiState === 'patrol' || e.stateTimer <= 0) {
             e.aiState =
               Math.random() < this.mission.aiAggression ? 'flank' : 'engage';
             e.stateTimer = 4.5 + Math.random() * 4.5;
@@ -2354,12 +2421,25 @@ export class TankGameEngine {
             e.patrolIdx = (e.patrolIdx + 1) % e.patrol.length;
           }
         } else if (e.aiState === 'engage') {
-          const idealDist = e.kind === 'heavy' ? 48 : 36;
-          if (dist > idealDist + 18) {
+          const idealDist =
+            e.behavior === 'charger'
+              ? 9
+              : e.behavior === 'sniper'
+                ? 92
+                : e.kind === 'heavy'
+                  ? 48
+                  : 36;
+          if (e.behavior === 'sniper' && dist < idealDist - 24) {
+            goalX = e.x - dx;
+            goalZ = e.z - dz;
+            wantMove = true;
+          } else if (
+            dist > idealDist + (e.behavior === 'charger' ? 5 : 18)
+          ) {
             goalX = this.pX;
             goalZ = this.pZ;
             wantMove = true;
-          } else if (dist < 14) {
+          } else if (dist < 14 && e.behavior !== 'charger') {
             goalX = e.x - dx;
             goalZ = e.z - dz;
             wantMove = true;
@@ -2402,9 +2482,13 @@ export class TankGameEngine {
           const moveScale = Math.abs(diff) < 0.85 ? 1 : 0.25;
           const speedMul = e.runner
             ? 0.57
-            : e.aiState === 'patrol'
-              ? 0.48
-              : 0.56;
+            : e.behavior === 'charger'
+              ? 0.86
+              : e.behavior === 'sniper'
+                ? 0.34
+                : e.aiState === 'patrol'
+                  ? 0.48
+                  : 0.56;
           e.speed = THREE.MathUtils.lerp(
             e.speed,
             e.maxSpeed * speedMul * moveScale,
@@ -2493,32 +2577,37 @@ export class TankGameEngine {
           e.rig.gunPivot.rotation.x = e.gunPitch;
 
           const yawErr = Math.abs(wrapAngle(targetYaw - e.turretWorldYaw));
-          if (this.attackOwner === e) {
+          if (e.telegraphing) {
             if (yawErr > 0.24) {
-              this.attackOwner = null;
-              this.attackReadyAt = this.elapsedSec + 0.52;
-            } else if (this.elapsedSec >= this.attackDelay) {
+              e.telegraphing = false;
+              this.attackOwners.delete(e);
+              this.nextVolleyAt = this.elapsedSec + 0.4;
+            } else if (this.elapsedSec >= e.telegraphAt) {
               this.fireEnemyCannon(e, dist, shellSpeed, grav);
-              this.attackOwner = null;
-              this.attackReadyAt =
-                this.elapsedSec + this.director.plan.volleyGap;
+              e.telegraphing = false;
+              this.attackOwners.delete(e);
+              this.nextVolleyAt =
+                this.elapsedSec +
+                Math.max(0.5, this.director.plan.volleyGap * 0.18);
             }
           } else if (
-            !this.attackOwner &&
+            this.attackOwners.size < this.maxAttackers &&
             e.reloadTimer <= 0 &&
             yawErr < 0.083 &&
-            this.elapsedSec >= this.attackReadyAt &&
+            this.elapsedSec >= this.nextVolleyAt &&
             this.elapsedSec >= this.stageGrace
           ) {
-            // Queue just one shot at a time, with a readable wind-up before it can fire.
-            this.attackOwner = e;
-            this.attackDelay = this.elapsedSec + 1.32;
+            // Several gunners can wind up at once; each shot still has a readable tell.
+            e.telegraphing = true;
+            e.telegraphAt = this.elapsedSec + 1.32;
+            this.attackOwners.add(e);
             this.audio.playClick(484);
           }
         } else {
-          if (this.attackOwner === e) {
-            this.attackOwner = null;
-            this.attackReadyAt = this.elapsedSec + 0.6;
+          if (e.telegraphing) {
+            e.telegraphing = false;
+            this.attackOwners.delete(e);
+            this.nextVolleyAt = this.elapsedSec + 0.5;
           }
           // Return turret slowly toward hull forward
           e.turretWorldYaw = moveTowardAngle(
@@ -2530,6 +2619,58 @@ export class TankGameEngine {
         }
       }
     }
+  }
+
+  private checkBossPhase(e: EnemyEntity): void {
+    const ratio = e.hp / Math.max(1, e.maxHp);
+    if (e.bossPhase === 0 && ratio <= 0.62) {
+      e.bossPhase = 1;
+      e.maxSpeed *= 1.2;
+      e.turretRate *= 1.15;
+      e.reloadTime *= 0.78;
+      this.spawnBossAdds(e, 2, 'sentry');
+      this.stageSignal = `${e.label} · PHASE 2`;
+      this.stageSignalUntil = this.elapsedSec + 3.2;
+      this.queueBark(pickBark('bossPhase'));
+      this.audio.playRadioAlert();
+      this.camShake = Math.min(1, this.camShake + 0.35);
+    } else if (e.bossPhase === 1 && ratio <= 0.3) {
+      e.bossPhase = 2;
+      e.maxSpeed *= 1.15;
+      e.turretRate *= 1.2;
+      e.reloadTime *= 0.7;
+      e.damage = Math.round(e.damage * 1.2);
+      this.spawnBossAdds(e, 2, 'scout');
+      this.stageSignal = `${e.label} · ENRAGED`;
+      this.stageSignalUntil = this.elapsedSec + 3.2;
+      this.queueBark(pickBark('bossPhase'));
+      this.audio.playRadioAlert();
+      this.camShake = Math.min(1, this.camShake + 0.5);
+    }
+  }
+
+  private spawnBossAdds(
+    boss: EnemyEntity,
+    count: number,
+    kind: EnemyUnitKind
+  ): void {
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+      const spec: EnemySpawnSpec = {
+        id: `${boss.id}-add-${boss.bossPhase}-${i}`,
+        kind,
+        x: boss.x + Math.cos(angle) * 18,
+        z: boss.z + Math.sin(angle) * 18,
+        yaw: boss.yaw + Math.PI,
+        label: kind === 'scout' ? 'WARDEN ESCORT' : 'GUARD DRONE',
+        wave: this.director.index,
+        behavior: kind === 'scout' ? 'charger' : 'standard',
+      };
+      const add = this.createEnemyEntity(spec, this.enemies.length, this.mission);
+      this.enemies.push(add);
+      this.spawnStageUnit(add);
+    }
+    this.stageContactCount = this.stageContacts();
   }
 
   private fireEnemyCannon(
@@ -2553,7 +2694,9 @@ export class TankGameEngine {
       0.2,
       0.95
     );
-    const spread = (1 - effAcc) * 0.048 + 0.008;
+    let spread = (1 - effAcc) * 0.048 + 0.008;
+    if (e.behavior === 'sniper') spread *= 0.55;
+    else if (e.behavior === 'charger') spread *= 1.15;
     const yaw = e.turretWorldYaw + (Math.random() - 0.5) * spread;
     const pitch = e.gunPitch + (Math.random() - 0.5) * spread * 0.6;
 
@@ -3178,6 +3321,43 @@ export class TankGameEngine {
     ).length;
   }
 
+  private stagePending() {
+    return this.enemies.filter(
+      (e) =>
+        e !== this.practiceUnit &&
+        e.wave === this.director.index &&
+        !e.spawned &&
+        e.alive
+    ).length;
+  }
+
+  private withdrawEnemy(e: EnemyEntity): void {
+    e.spawned = false;
+    e.alive = false;
+    e.telegraphing = false;
+    this.attackOwners.delete(e);
+    e.rig.root.removeFromParent();
+  }
+
+  private updateStageReinforcements(): void {
+    const ready = this.enemies.filter(
+      (e) =>
+        e !== this.practiceUnit &&
+        e.wave === this.director.index &&
+        !e.spawned &&
+        e.alive &&
+        e.spawnAfter > 0 &&
+        this.stageElapsed >= e.spawnAfter
+    );
+    if (!ready.length) return;
+    for (const e of ready) this.spawnStageUnit(e);
+    this.stageContactCount = this.stageContacts();
+    this.stageSignal = 'REINFORCEMENTS INBOUND';
+    this.stageSignalUntil = this.elapsedSec + 2.4;
+    this.queueBark(pickBark('reinforcements'));
+    this.audio.playRadioAlert();
+  }
+
   private spawnStageUnit(e: EnemyEntity) {
     const terrain = this.terrain!;
     const origin = { x: e.x, z: e.z };
@@ -3212,11 +3392,22 @@ export class TankGameEngine {
   private prepareStage(first = false) {
     this.routeMeters = this.routeProgress = 0;
     this.breachReached = false;
-    this.attackOwner = null;
+    this.attackOwners.clear();
+    this.nextVolleyAt = this.elapsedSec + 0.4;
+    this.stageElapsed = 0;
     this.stageGrace = this.elapsedSec + (first ? 5.2 : 3.7);
     const stage = this.director.stage;
+    this.stageBarrageTimer = stage.barrageEvery ?? 0;
+    this.maxAttackers =
+      stage.pressure ?? getDifficultySpec(this.loadout.difficultyTier).maxAttackers;
+    for (const e of this.enemies)
+      if (e.wave < this.director.index && e.spawned) this.withdrawEnemy(e);
     const units = this.enemies.filter(
-      (e) => e.wave === this.director.index && !e.spawned
+      (e) =>
+        e.wave === this.director.index &&
+        !e.spawned &&
+        e.alive &&
+        e.spawnAfter <= 0
     );
     for (const e of units) this.spawnStageUnit(e);
     this.stageContactCount = this.stageContacts();
@@ -3302,8 +3493,11 @@ export class TankGameEngine {
 
   private checkWaveAndVictory(dt = 0): void {
     if (this.phase !== 'playing' || this.training.active) return;
+    this.stageElapsed += dt;
+    this.updateStageReinforcements();
     const stage = this.director.stage,
-      contacts = this.stageContacts();
+      contacts = this.stageContacts(),
+      pending = this.stagePending();
     this.updateConvoy(dt, contacts);
     const inZone =
       !!stage.zone &&
@@ -3311,13 +3505,15 @@ export class TankGameEngine {
         stage.zone.radius;
     const event = this.director.tick(dt, {
       contacts,
+      pending,
       inZone,
       escort: this.routeProgress,
       breached: this.breachReached,
+      elapsed: this.stageElapsed,
     });
     if (event === 'advance') this.prepareStage();
     else if (event === 'regroup') {
-      this.attackOwner = null;
+      this.attackOwners.clear();
       this.stageSignal = 'Phase complete';
       this.stageSignalUntil = this.elapsedSec + 2.5;
       this.audio.playReloadReady();
@@ -3326,6 +3522,10 @@ export class TankGameEngine {
     else if (event === 'breach') {
       this.failureReason =
         'A runner crossed the checkpoint. Stop each marked vehicle before it reaches the line.';
+      this.triggerDefeat();
+    } else if (event === 'timeout') {
+      this.failureReason =
+        'The assault window closed. Hit the marked targets before the timer runs out.';
       this.triggerDefeat();
     }
   }
@@ -3384,12 +3584,18 @@ export class TankGameEngine {
       remaining:
         d.state === 'regroup'
           ? Math.ceil(d.rest)
-          : s.rule === 'hold'
+          : s.rule === 'hold' || s.rule === 'survive'
             ? Math.ceil(Math.max(0, s.seconds! - d.held))
             : 0,
       contacts: this.stageContacts(),
+      pending: this.stagePending(),
       progress: d.progress,
       distance,
+      timeLimit: s.timeLimit ?? null,
+      timeLeft:
+        s.timeLimit !== undefined
+          ? Math.max(0, Math.ceil(s.timeLimit - this.stageElapsed))
+          : null,
       marker,
     };
   }
@@ -3404,7 +3610,7 @@ export class TankGameEngine {
     this.exitPointerLockSafe();
     this.audio.setActive(false);
     this.audio.playRadioAlert();
-    this.attackOwner = null;
+    this.attackOwners.clear();
 
     const hpPct = Math.round((this.pHp / this.pMaxHp) * 100);
     const acc = this.shotsFired > 0 ? this.shotsHit / this.shotsFired : 1;
@@ -3511,7 +3717,7 @@ export class TankGameEngine {
     this.exitPointerLockSafe();
     this.audio.setActive(false);
 
-    this.attackOwner = null;
+    this.attackOwners.clear();
     if (this.pHp <= 0) {
       const pos = new THREE.Vector3(this.pX, this.pY + 1.5, this.pZ);
       this.spawnExplosion(pos, 1.9, true);
@@ -4586,6 +4792,122 @@ export class TankGameEngine {
     }
   }
 
+  private spawnBarrageStrike(
+    x: number,
+    z: number,
+    radius: number,
+    delay: number,
+    shells: number,
+    hostile: boolean
+  ): void {
+    const y = this.terrain ? this.terrain.getHeight(x, z) : 0;
+    const mat = new THREE.MeshBasicMaterial({
+      color: hostile ? 0xff3b18 : 0xffc247,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+    });
+    const geometry = new THREE.RingGeometry(0.93, 1, 64);
+    geometry.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geometry, mat);
+    mesh.position.set(x, y + 0.24, z);
+    mesh.scale.setScalar(radius);
+    this.decalGroup.add(mesh);
+    this.barrageStrikes.push({
+      mesh,
+      mat,
+      x,
+      y,
+      z,
+      radius,
+      delay,
+      shells,
+      shellTimer: 0,
+      hostile,
+      age: 0,
+      fired: 0,
+    });
+    this.audio.playClick(hostile ? 320 : 760);
+  }
+
+  private updateBarrageStrikes(dt: number): void {
+    for (let i = this.barrageStrikes.length - 1; i >= 0; i--) {
+      const s = this.barrageStrikes[i];
+      s.age += dt;
+      s.mat.opacity = 0.34 + 0.34 * Math.abs(Math.sin(s.age * 7));
+      s.mesh.scale.setScalar(s.radius * (1 + 0.035 * Math.sin(s.age * 9)));
+      if (s.age >= s.delay) {
+        s.shellTimer -= dt;
+        if (s.shellTimer <= 0 && s.fired < s.shells) {
+          s.shellTimer = 0.19;
+          s.fired++;
+          this.detonateBarrageShell(s);
+        }
+      }
+      if (s.fired >= s.shells && s.age >= s.delay + s.shells * 0.19 + 0.4) {
+        s.mesh.removeFromParent();
+        s.mesh.geometry.dispose();
+        s.mat.dispose();
+        this.barrageStrikes.splice(i, 1);
+      }
+    }
+  }
+
+  private detonateBarrageShell(s: BarrageStrike): void {
+    const angle = Math.random() * Math.PI * 2;
+    const spread = Math.sqrt(Math.random()) * s.radius;
+    const x = s.x + Math.cos(angle) * spread;
+    const z = s.z + Math.sin(angle) * spread;
+    const y = this.terrain ? this.terrain.getHeight(x, z) : 0;
+    const pos = new THREE.Vector3(x, y + 0.5, z);
+    this.spawnExplosion(pos, 1.4, true);
+    this.spawnCrater(x, z, 4.4);
+    this.audio.playExplosion(Math.hypot(x - this.pX, z - this.pZ), 1.05);
+    if (!s.hostile) {
+      this.applySplashDamage(pos, 9, 130, true);
+      return;
+    }
+    const dist = Math.hypot(x - this.pX, z - this.pZ);
+    if (dist < 11 && this.phase === 'playing') {
+      const dmg = Math.round(30 * clamp(1 - dist / 13, 0.22, 1));
+      this.pHp = Math.max(0, this.pHp - dmg);
+      this.damageTaken += dmg;
+      this.camShake = Math.min(1.25, this.camShake + 0.85);
+      this.damageArcs.push({
+        id: this.feedbackSeq++,
+        angle: 0,
+        timestamp: performance.now(),
+        strength: 1,
+      });
+      this.setHitFeedback('splash', 'ARTILLERY IMPACT', `-${dmg} HULL`);
+      this.audio.playPlayerHit(dmg > 24);
+      if (this.pHp <= 0) this.triggerDefeat();
+    }
+  }
+
+  private updateStageBarrage(dt: number): void {
+    const stage = this.director.stage;
+    if (
+      !stage.barrageEvery ||
+      this.director.state !== 'active' ||
+      this.stageElapsed < 5
+    )
+      return;
+    this.stageBarrageTimer -= dt;
+    if (this.stageBarrageTimer > 0) return;
+    this.stageBarrageTimer = stage.barrageEvery;
+    const lim = this.terrain ? this.terrain.playableHalf - 16 : 240;
+    const angle = Math.random() * Math.PI * 2;
+    const distance = 12 + Math.random() * 17;
+    const x = clamp(this.pX + Math.cos(angle) * distance, -lim, lim);
+    const z = clamp(this.pZ + Math.sin(angle) * distance, -lim, lim);
+    this.spawnBarrageStrike(x, z, 13, 2.0, 4, true);
+    this.stageSignal = 'ARTILLERY INBOUND';
+    this.stageSignalUntil = this.elapsedSec + 2.0;
+    this.audio.playRadioAlert();
+  }
+
   private updateWreckSmoke(dt: number): void {
     for (const e of this.enemies) {
       if (!e.spawned || e.alive) continue;
@@ -4891,7 +5213,15 @@ export class TankGameEngine {
     let activeBoss: EnemyEntity | null = null;
     for (const e of this.enemies)
       if (e.spawned && e.alive && e.isBoss) activeBoss = e;
-    const gunner = this.attackOwner;
+    const gunner = this.attackOwners.values().next().value as
+      | EnemyEntity
+      | undefined;
+    let barrageIn: number | null = null;
+    for (const s of this.barrageStrikes) {
+      if (!s.hostile) continue;
+      const left = Math.max(0, s.delay - s.age);
+      barrageIn = barrageIn === null ? left : Math.min(barrageIn, left);
+    }
     let threatCue: HudSnapshot['threatCue'] = null;
     if (gunner?.alive && this.phase === 'playing') {
       const v = this.tmpV2
@@ -4972,6 +5302,12 @@ export class TankGameEngine {
           : 0,
       boostCooldownSec: Math.ceil(this.pBoostCooldown),
       boostReady: this.pBoostTimer <= 0 && this.pBoostCooldown <= 0,
+      artilleryCharges: this.pArtilleryCharges,
+      artilleryCooldownSec: Math.ceil(this.pArtilleryCooldown),
+      artilleryReady:
+        this.pArtilleryCharges > 0 && this.pArtilleryCooldown <= 0,
+      barrageIn,
+      bossPhase: activeBoss?.bossPhase ?? 0,
       scoped: this.scoped,
       zoomLevel: this.zoomLevel,
       thermal: this.thermal,
@@ -5072,6 +5408,7 @@ export class TankGameEngine {
         this.toggleScope();
       else if (e.code === 'KeyT') this.cycleThermal();
       else if (e.code === 'KeyG') this.deploySmoke();
+      else if (e.code === 'KeyB') this.callArtillery();
       else if (e.code === 'KeyR') this.triggerRepair();
       else if (e.code === 'KeyC') this.triggerBoost();
       else if (

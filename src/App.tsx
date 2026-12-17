@@ -322,6 +322,7 @@ export function App() {
           onDeploySmoke={() => engineRef.current?.deploySmoke()}
           onRepair={() => engineRef.current?.triggerRepair()}
           onBoost={() => engineRef.current?.triggerBoost()}
+          onCallArtillery={() => engineRef.current?.callArtillery()}
           onActiveReload={() => engineRef.current?.attemptActiveReload()}
           onToggleMute={() => engineRef.current?.toggleMute()}
           onTogglePause={() => engineRef.current?.togglePause()}
@@ -342,6 +343,7 @@ export function App() {
           drive={(f, t) => engineRef.current?.setDriveAxes(f, t)}
           fire={() => engineRef.current?.touchFire()}
           smoke={() => engineRef.current?.deploySmoke()}
+          artillery={() => engineRef.current?.callArtillery()}
           optic={() => engineRef.current?.toggleScope()}
           repair={() => engineRef.current?.triggerRepair()}
           boost={() => engineRef.current?.triggerBoost()}
